@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <title>Black Sector</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="./lib/peerjs.min.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "./lib/three.module.js", "three/addons/": "./lib/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="splash">
+    <img src="icon.jpg" alt="Logo" class="splash-logo" />
+    <div class="splash-title">Black Sector</div>
+    <div class="splash-sub">ONLINE COMPLEX</div>
+    <div class="loader-wrap">
+      <div class="loader-bar"><div class="loader-fill" id="loader-fill"></div></div>
+      <div class="loader-txt" id="loader-txt">Проверка обновлений...</div>
+    </div>
+    <div id="update-box" class="update-card" style="display:none;">
+      <div class="upd-head">ДОСТУПНО ОБНОВЛЕНИЕ <span id="upd-ver"></span></div>
+      <div class="upd-notes" id="upd-notes"></div>
+      <div class="upd-btns">
+        <button id="btn-do-update" class="btn-red">ОБНОВИТЬ СЕЙЧАС</button>
+        <button id="btn-skip-update" class="btn-dark">ПОЗЖЕ</button>
+      </div>
+    </div>
+    <div id="auth-box" class="auth-card" style="display:none;">
+      <div class="auth-tabs">
+        <button id="tab-login" class="active">ВХОД</button>
+        <button id="tab-reg">РЕГИСТРАЦИЯ</button>
+      </div>
+      <input type="text" id="auth-nick" placeholder="Ваш никнейм..." maxlength="18" />
+      <input type="password" id="auth-pass" placeholder="Пароль..." maxlength="24" />
+      <div id="skin-select-row" class="skin-row">
+        <button class="skin-btn active" data-skin="0">Новичок</button>
+        <button class="skin-btn" data-skin="1">Техник</button>
+        <button class="skin-btn" data-skin="2">Охрана</button>
+        <button class="skin-btn" data-skin="3">Агент</button>
+      </div>
+      <div id="auth-err" class="auth-err"></div>
+      <button id="btn-auth-submit" class="btn-red" style="width:100%;margin-top:8px;">ВОЙТИ В СЕКТОР</button>
+    </div>
+  </div>
+  <div id="hud" style="display:none;">
+    <div class="hud-top-left">
+      <img src="icon.jpg" class="hud-ava" />
+      <div class="hud-stat">
+        <div id="hud-nick" class="hud-name">Player</div>
+        <div class="hud-vals"><span>₵ <b id="val-cash">0</b></span> | <span class="blc">BLC <b id="val-blc">0</b></span> | <span>REP <b id="val-rep">0</b></span></div>
+      </div>
+    </div>
+    <div class="hud-top-right">
+      <button id="btn-open-chat" class="icon-btn">ЧАТ</button>
+      <button id="btn-open-shop" class="icon-btn">МАГАЗИН</button>
+      <button id="btn-open-settings" class="icon-btn">⚙</button>
+      <button id="btn-open-admin" class="icon-btn admin-btn" style="display:none;">ADMIN</button>
+    </div>
+    <div id="chat-feed" class="chat-feed"></div>
+    <div id="zone-hint" class="zone-hint" style="display:none;"></div>
+    <div id="jail-banner" class="jail-banner" style="display:none;">ВЫ В ИЗОЛЯТОРЕ. ОСТАЛОСЬ: <b id="jail-time">0</b> СЕК.</div>
+    <div id="global-event" class="global-event" style="display:none;"></div>
+    <div id="mobile-controls">
+      <div id="joy-zone"><div id="joy-stick"></div></div>
+      <div id="look-zone"></div>
+      <div class="mob-actions">
+        <button id="btn-act" class="act-btn" style="display:none;">ДЕЙСТВИЕ</button>
+        <button id="btn-jump" class="act-btn">ПРЫЖОК</button>
+      </div>
+    </div>
+  </div>
+  <div id="modal-overlay" class="modal-overlay" style="display:none;">
+    <div id="modal-shop" class="modal-box" style="display:none;">
+      <div class="modal-head"><span>ТЕРМИНАЛ КОМПЛЕКСА</span><button class="close-modal">✕</button></div>
+      <div id="shop-list" class="modal-body"></div>
+    </div>
+    <div id="modal-admin" class="modal-box" style="display:none;">
+      <div class="modal-head"><span style="color:#dc2626;">ПАНЕЛЬ РАЗРАБОТЧИКА</span><button class="close-modal">✕</button></div>
+      <div class="modal-body" id="admin-panel-body"></div>
+    </div>
+    <div id="modal-settings" class="modal-box" style="display:none;">
+      <div class="modal-head"><span>НАСТРОЙКИ</span><button class="close-modal">✕</button></div>
+      <div class="modal-body">
+        <div class="set-line"><span>Чувствительность камеры: <b id="s-sens">1.0</b></span><input type="range" id="in-sens" min="0.4" max="2.5" step="0.1" value="1.0" /></div>
+        <div class="set-line"><span>Качество графики:</span><select id="in-gfx"><option value="high">Высокая (Тени)</option><option value="low">Низкая (FPS)</option></select></div>
+        <button id="btn-check-upd" class="btn-dark" style="width:100%;margin-top:10px;">ПРОВЕРИТЬ ОБНОВЛЕНИЯ</button>
+      </div>
+    </div>
+  </div>
+  <div id="chat-drawer" class="chat-drawer" style="display:none;">
+    <div class="chat-top">
+      <div class="chat-modes">
+        <button id="cmode-local" class="active">РЯДОМ</button>
+        <button id="cmode-global">ОБЩИЙ (/g)</button>
+      </div>
+      <div id="chat-input-display" class="chat-input-box">Нажмите клавиши ниже...</div>
+      <button id="chat-send" class="btn-red">➤</button>
+      <button id="chat-close" class="btn-dark">✕</button>
+    </div>
+    <div id="custom-kb" class="custom-kb"></div>
+  </div>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
