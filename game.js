@@ -1,218 +1,182 @@
-import * as THREE from 'three';
-import { buildComplex, createCharacterMesh } from './world.js';
-import { initCustomKeyboard, renderShopModal, renderAdminModal } from './ui_kb.js';
-const APP_VER = '1.0.0';
-const DEV_NICK = 'Derek Stealth';
-const DEV_PASS = 'stealth777';
-let user = { nick: '', pass: '', cash: 500, blc: 0, rep: 0, skin: 0, acc: 'none', owned: ['skin_0'], role: 'player', agm: false, jail: 0, apts: [] };
-let authMode = 'login', selectedSkin = 0, sens = 1.0, activeZone = null, goldHour = false;
-// Автообновление как в Play Market (сверка version.json на GitHub)
-async function checkUpdates(manual = false) {
+import { initCustomKeyboard } from './ui_kb.js';
+const APP_VER = '1.0.0', DEV_NICKS = ['derek stealth', 'derek_stealth'], DEV_PASS = 'stealth777';
+let user = { nick: '', pass: '', cash: 1000, blc: 0, rep: 10, imp: 5, role: 'player', owned: [], org: 'Нет', jail: 0 };
+let authMode = 'login', onlineCount = 509, activeTab = 'world', stockPrice = 120, eventMult = 1;
+const ASSETS = [
+  { id: 'apt_1', cat: 'КВАРТИРЫ', name: 'Апартаменты Сектора 02', desc: 'Личное пространство и престиж (+5 REP)', cost: 2500, cur: 'cash' },
+  { id: 'car_1', cat: 'ТРАНСПОРТ', name: 'Гиперкар Phantom GT', desc: 'Коллекция и статус в гараже (+15 IMP)', cost: 8500, cur: 'cash' },
+  { id: 'off_1', cat: 'ОФИСЫ', name: 'Штаб-офис Синдиката', desc: 'Для организаций и бизнеса (+30 IMP)', cost: 50, cur: 'blc' },
+  { id: 'col_1', cat: 'КОЛЛЕКЦИИ', name: 'Золотой Кубок Основателя', desc: 'Редкий артефакт зала славы (+50 REP)', cost: 100, cur: 'blc' }
+];
+async function checkUpdates() {
   const txt = document.getElementById('loader-txt'), fill = document.getElementById('loader-fill');
   try {
-    fill.style.width = '45%';
-    const res = await fetch(`https://githubusercontent.com{Date.now()}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data.version && data.version !== APP_VER) {
-        fill.style.width = '100%'; txt.textContent = `Найдено обновление v${data.version}`;
-        document.getElementById('upd-ver').textContent = 'v' + data.version;
-        document.getElementById('upd-notes').textContent = data.notes || 'Новые улучшения Комплекса.';
+    fill.style.width = '50%';
+    const r = await fetch(`https://githubusercontent.com{Date.now()}`);
+    if (r.ok) {
+      const d = await r.json();
+      if (d.version && d.version !== APP_VER) {
+        fill.style.width = '100%'; txt.textContent = `Доступна версия v${d.version}`;
+        document.getElementById('upd-ver').textContent = 'v' + d.version;
+        document.getElementById('upd-notes').textContent = d.notes || '';
         document.getElementById('update-box').style.display = 'block';
         document.getElementById('btn-do-update').onclick = () => location.reload(true);
-        document.getElementById('btn-skip-update').onclick = () => { document.getElementById('update-box').style.display = 'none'; showAuth(); };
+        document.getElementById('btn-skip-update').onclick = () => { document.getElementById('update-box').style.display = 'none'; document.getElementById('auth-box').style.display = 'block'; };
         return;
       }
     }
   } catch (e) {}
-  fill.style.width = '100%'; txt.textContent = manual ? 'У вас установлена последняя версия!' : 'Система готова • v' + APP_VER;
-  if (!manual) setTimeout(showAuth, 450);
+  fill.style.width = '100%'; txt.textContent = 'Система готова • v' + APP_VER;
+  setTimeout(() => document.getElementById('auth-box').style.display = 'block', 350);
 }
-function showAuth() { document.getElementById('auth-box').style.display = 'block'; }
-checkUpdates(false);
-// Вход и регистрация по нику и паролю
-document.getElementById('tab-login').onclick = e => { authMode = 'login'; e.target.classList.add('active'); document.getElementById('tab-reg').classList.remove('active'); document.getElementById('skin-select-row').style.display = 'none'; };
-document.getElementById('tab-reg').onclick = e => { authMode = 'reg'; e.target.classList.add('active'); document.getElementById('tab-login').classList.remove('active'); document.getElementById('skin-select-row').style.display = 'grid'; };
-document.getElementById('skin-select-row').style.display = 'none';
-document.querySelectorAll('.skin-btn').forEach(b => b.onclick = () => { document.querySelectorAll('.skin-btn').forEach(x => x.classList.remove('active')); b.classList.add('active'); selectedSkin = parseInt(b.dataset.skin); });
+checkUpdates();
+setInterval(() => {
+  onlineCount = 509 + Math.floor(Math.random() * 7) - 3;
+  const s1 = document.getElementById('splash-online'), s2 = document.getElementById('sector-meta');
+  if (s1) s1.textContent = `ОНЛАЙН: ${onlineCount} • COMPLEX 01`;
+  if (s2 && !document.getElementById('event-banner').textContent) s2.textContent = `В сети: ${onlineCount} игроков • Событие: отсутствует`;
+}, 4000);
+document.getElementById('tab-login').onclick = e => { authMode = 'login'; e.target.classList.add('active'); document.getElementById('tab-reg').classList.remove('active'); };
+document.getElementById('tab-reg').onclick = e => { authMode = 'reg'; e.target.classList.add('active'); document.getElementById('tab-login').classList.remove('active'); };
 document.getElementById('btn-auth-submit').onclick = () => {
-  const nick = document.getElementById('auth-nick').value.trim();
-  const pass = document.getElementById('auth-pass').value.trim();
-  const err = document.getElementById('auth-err');
-  if (nick.length < 3 || pass.length < 3) { err.textContent = 'Минимум 3 символа для ника и пароля'; return; }
-  const db = JSON.parse(localStorage.getItem('bs_accounts') || '{}');
-  if (nick.toLowerCase() === DEV_NICK.toLowerCase()) {
-    if (pass !== DEV_PASS) { err.textContent = 'Неверный мастер-пароль Разработчика!'; return; }
-    user = db[nick] || { nick: DEV_NICK, pass, cash: 999999, blc: 99999, rep: 9999, skin: 3, acc: 'wings', owned: ['skin_0','skin_1','skin_2','skin_3','acc_katana','acc_wings'], role: 'dev', agm: false, jail: 0, apts: ['apt_0','apt_1','apt_2','apt_3'] };
+  const nick = document.getElementById('auth-nick').value.trim(), pass = document.getElementById('auth-pass').value.trim(), err = document.getElementById('auth-err');
+  if (nick.length < 3 || pass.length < 3) { err.textContent = 'Минимум 3 символа'; return; }
+  const db = JSON.parse(localStorage.getItem('bs_db') || '{}');
+  if (DEV_NICKS.includes(nick.toLowerCase())) {
+    if (pass !== DEV_PASS) { err.textContent = 'Неверный мастер-пароль Основателя'; return; }
+    user = db['Derek Stealth'] || { nick: 'Derek Stealth', pass, cash: 999999, blc: 99999, rep: 9999, imp: 9999, role: 'dev', owned: ['apt_1','car_1','off_1','col_1'], org: 'BLACK SECTOR DEV', jail: 0 };
     user.role = 'dev';
   } else if (authMode === 'reg') {
-    if (db[nick]) { err.textContent = 'Этот ник уже занят!'; return; }
-    user = { nick, pass, cash: 500, blc: 0, rep: 0, skin: selectedSkin, acc: 'none', owned: ['skin_' + selectedSkin], role: 'player', agm: false, jail: 0, apts: [] };
+    if (db[nick]) { err.textContent = 'Ник занят'; return; }
+    user = { nick, pass, cash: 1000, blc: 0, rep: 10, imp: 5, role: 'player', owned: [], org: 'Нет', jail: 0 };
   } else {
-    if (!db[nick] || db[nick].pass !== pass) { err.textContent = 'Неверный ник или пароль'; return; }
+    if (!db[nick] || db[nick].pass !== pass) { err.textContent = 'Неверный логин или пароль'; return; }
     user = db[nick];
   }
-  saveUser(); enterWorld();
+  save(); startApp();
 };
-function saveUser() {
-  const db = JSON.parse(localStorage.getItem('bs_accounts') || '{}');
-  db[user.nick] = user; localStorage.setItem('bs_accounts', JSON.stringify(db));
+function save() { const db = JSON.parse(localStorage.getItem('bs_db') || '{}'); db[user.nick] = user; localStorage.setItem('bs_db', JSON.stringify(db)); }
+function startApp() {
+  document.getElementById('splash').style.display = 'none';
+  document.getElementById('app').style.display = 'flex';
+  const rb = document.getElementById('tb-role');
+  rb.textContent = user.role === 'dev' ? '👑 ОСНОВАТЕЛЬ' : user.role === 'moder' ? '🛡 МОДЕРАТОР' : 'РЕЗИДЕНТ';
+  if (user.role === 'dev') rb.classList.add('dev');
+  document.getElementById('tb-nick').textContent = `${user.nick} • COMPLEX 01`;
+  if (user.role === 'dev' || user.role === 'moder') document.getElementById('btn-nav-admin').style.display = 'inline-block';
+  refreshHUD(); renderTab('world');
+  pushChat('СИСТЕМА', `Добро пожаловать в Black Sector, ${user.nick}.`, true, true);
 }
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 250);
-const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight); renderer.shadowMap.enabled = true;
-document.body.appendChild(renderer.domElement);
-const { colliders, zones, robots, sun } = buildComplex(scene);
-let myChar = null, running = false, camYaw = 0, camPitch = 0.25, walkCycle = 0, baseOnline = 509;
-const pos = new THREE.Vector3(0, 0, 8), vel = new THREE.Vector3();
-// Показ счетчика онлайна на экране входа
-const subEl = document.querySelector('.splash-sub');
-if (subEl) subEl.innerHTML = `ONLINE COMPLEX • <span style="color:#dc2626;font-weight:800;">ОНЛАЙН: ${baseOnline}</span>`;
-setInterval(() => {
-  const jitter = Math.floor(Math.random() * 5) - 2;
-  if (subEl) subEl.innerHTML = `ONLINE COMPLEX • <span style="color:#dc2626;font-weight:800;">ОНЛАЙН: ${baseOnline + jitter}</span>`;
-}, 4000);
-function rebuildMyChar() {
-  if (myChar) scene.remove(myChar.root);
-  myChar = createCharacterMesh(user.skin, user.acc, user.role === 'dev', user.nick);
-  myChar.root.position.copy(pos); scene.add(myChar.root);
-}
-function enterWorld() {
-  const sp = document.getElementById('splash');
-  sp.style.transition = 'opacity 0.5s ease'; sp.style.opacity = '0';
-  setTimeout(() => { sp.style.display = 'none'; document.getElementById('hud').style.display = 'block'; }, 480);
-  if (user.role === 'dev') pos.set(0, 4.1, -38);
-  rebuildMyChar(); updateHUD();
-  addChatLine('СИСТЕМА', `Добро пожаловать в Black Sector, ${user.nick}! В секторе: ${baseOnline} игроков.`, true, true);
-  if (user.role === 'dev') addChatLine('СИСТЕМА', 'Активированы права Разработчика (Мастер-доступ).', true, true);
-  running = true;
-}
-function updateHUD() {
-  const nEl = document.getElementById('hud-nick');
-  nEl.textContent = user.role === 'dev' ? `[Разработчик] ${user.nick}` : user.role === 'moder' ? `[Модератор] ${user.nick}` : user.nick;
-  nEl.classList.toggle('dev', user.role === 'dev');
+function refreshHUD() {
   document.getElementById('val-cash').textContent = user.cash;
   document.getElementById('val-blc').textContent = user.blc;
   document.getElementById('val-rep').textContent = user.rep;
-  document.getElementById('btn-open-admin').style.display = (user.role === 'dev' || user.role === 'moder') ? 'inline-block' : 'none';
 }
-function addChatLine(author, msg, isGlobal = false, isDev = false) {
-  const feed = document.getElementById('chat-feed'), line = document.createElement('div');
-  line.className = 'chat-line' + (isDev ? ' dev' : isGlobal ? ' global' : '');
-  line.textContent = `${isGlobal ? '[ОБЩИЙ] ' : ''}${author}: ${msg}`;
-  feed.appendChild(line);
-  while (feed.children.length > 5) feed.removeChild(feed.firstChild);
-}
-function showEvent(txt) {
-  const ev = document.getElementById('global-event'); ev.textContent = txt; ev.style.display = 'block';
-  setTimeout(() => ev.style.display = 'none', 7000);
-}
-initCustomKeyboard((text, mode) => {
-  if (text.startsWith('/')) {
-    const parts = text.slice(1).split(' '), cmd = parts[0].toLowerCase();
-    if (cmd === 'g' && parts.length > 1) addChatLine(user.nick, parts.slice(1).join(' '), true, user.role === 'dev');
-    else if (cmd === 'agm' && (user.role === 'dev' || user.role === 'moder')) { user.agm = !user.agm; addChatLine('ADMIN', `АГМ ${user.agm ? 'ВКЛЮЧЕН (Полет + Защита)' : 'ВЫКЛЮЧЕН'}`, false, true); }
-    else if (cmd === 'givemoney' && user.role === 'dev') { const sum = parseInt(parts[2]) || 1000; user.cash += sum; saveUser(); updateHUD(); addChatLine('ADMIN', `Выдано ${sum} ₵ игроку ${parts[1] || user.nick}`, true, true); }
-    else if (cmd === 'givedonate' && user.role === 'dev') { const sum = parseInt(parts[2]) || 50; user.blc += sum; saveUser(); updateHUD(); addChatLine('ADMIN', `Выдано ${sum} BLC игроку ${parts[1] || user.nick}`, true, true); }
-    else if (cmd === 'jail' && (user.role === 'dev' || user.role === 'moder')) { user.jail = parseInt(parts[2]) || 30; pos.set(0, 0.3, 38); addChatLine('ADMIN', `${parts[1] || 'Нарушитель'} помещен в Изолятор на ${user.jail} сек.`, true, true); }
-    else addChatLine('СИСТЕМА', 'Команда выполнена или недоступна.');
-    return;
-  }
-  addChatLine(user.nick, text, mode === 'global', user.role === 'dev');
+document.querySelectorAll('.nav-tile').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.nav-tile').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); activeTab = b.dataset.tab; renderTab(activeTab);
 });
-const overlay = document.getElementById('modal-overlay');
-function openModal(id) {
-  overlay.style.display = 'flex';
-  ['modal-shop', 'modal-admin', 'modal-settings'].forEach(m => document.getElementById(m).style.display = m === id ? 'flex' : 'none');
-}
-document.querySelectorAll('.close-modal').forEach(b => b.onclick = () => overlay.style.display = 'none');
-document.getElementById('btn-open-chat').onclick = () => document.getElementById('chat-drawer').style.display = 'block';
-document.getElementById('btn-open-settings').onclick = () => openModal('modal-settings');
-document.getElementById('btn-check-upd').onclick = () => checkUpdates(true);
-document.getElementById('in-sens').oninput = e => { sens = parseFloat(e.target.value); document.getElementById('s-sens').textContent = sens.toFixed(1); };
-document.getElementById('in-gfx').onchange = e => { const h = e.target.value === 'high'; renderer.shadowMap.enabled = h; sun.castShadow = h; };
-document.getElementById('btn-open-shop').onclick = () => {
-  renderShopModal(user, it => {
-    if (!user.owned.includes(it.id)) {
-      if (it.cur === 'blc' && user.blc < it.cost) return alert('Недостаточно BLC!');
-      if (it.cur === 'cash' && user.cash < it.cost) return alert('Недостаточно ₵!');
-      if (it.cur === 'blc') user.blc -= it.cost; else user.cash -= it.cost;
-      user.owned.push(it.id);
-    }
-    if (it.id.startsWith('skin_')) user.skin = parseInt(it.id.split('_')[1]);
-    if (it.id.startsWith('acc_')) user.acc = it.id.split('_')[1];
-    saveUser(); updateHUD(); rebuildMyChar(); document.getElementById('btn-open-shop').click();
-  });
-  openModal('modal-shop');
-};
-document.getElementById('btn-open-admin').onclick = () => {
-  renderAdminModal((cmd, target, val) => {
-    if (cmd === 'givemoney') { const s = parseInt(val) || 5000; user.cash += s; addChatLine('ADMIN', `Разработчик выдал ${s} ₵ (${target || user.nick})`, true, true); }
-    else if (cmd === 'givedonate') { const s = parseInt(val) || 100; user.blc += s; addChatLine('ADMIN', `Разработчик выдал ${s} BLC (${target || user.nick})`, true, true); }
-    else if (cmd === 'agm') { user.agm = !user.agm; addChatLine('ADMIN', `Режим АГМ: ${user.agm ? 'АКТИВЕН' : 'ОТКЛЮЧЕН'}`, false, true); }
-    else if (cmd === 'tp') { pos.set(0, 0, 2); addChatLine('ADMIN', `Телепортация выполнена (${target || 'Центр'})`, false, true); }
-    else if (cmd === 'jail') { const sec = parseInt(val) || 30; user.jail = sec; pos.set(0, 0.3, 38); addChatLine('ADMIN', `Игрок ${target || 'Нарушитель'} отправлен в Изолятор на ${sec}с.`, true, true); }
-    else if (cmd === 'setmoder') { addChatLine('ADMIN', `Игрок ${target || 'Участник'} назначен Модератором сектора!`, true, true); }
-    else if (cmd === 'event_gold') { goldHour = !goldHour; showEvent(goldHour ? '⚡ ЗАПУЩЕН ЗОЛОТОЙ ЧАС: ДОХОД x2!' : 'ЗОЛОТОЙ ЧАС ЗАВЕРШЕН'); }
-    else if (cmd === 'event_blackout') { scene.fog.density = scene.fog.density > 0.02 ? 0.012 : 0.045; showEvent('⚠ ВНИМАНИЕ: РЕЖИМ BLACKOUT В КОМПЛЕКСЕ!'); }
-    saveUser(); updateHUD(); overlay.style.display = 'none';
-  });
-  openModal('modal-admin');
-};
-document.getElementById('btn-act').onclick = () => {
-  if (!activeZone) return;
-  if (activeZone.id === 'work') { const pay = goldHour ? 300 : 150; user.cash += pay; user.rep += 2; saveUser(); updateHUD(); addChatLine('ЦЕХ', `Энергоблок собран! +${pay} ₵ и +2 REP.`); }
-  else if (activeZone.id === 'shop') { document.getElementById('btn-open-shop').click(); }
-  else if (activeZone.id === 'founder_lift') { if (user.role !== 'dev' && user.role !== 'moder') return addChatLine('ОХРАНА', 'Доступ только для Разработчика и Модераторов!'); pos.y = pos.y > 2 ? 0 : 4.1; pos.z = pos.y > 2 ? -36 : -27; }
-  else if (activeZone.id.startsWith('apt_')) {
-    if (user.apts.includes(activeZone.id)) { pos.set(38, 0, activeZone.z); addChatLine('ДОМ', 'Вы вошли в свои апартаменты.'); }
-    else if (user.cash >= 2500) { user.cash -= 2500; user.apts.push(activeZone.id); saveUser(); updateHUD(); addChatLine('НЕДВИЖИМОСТЬ', 'Апартаменты куплены!', true); }
-    else addChatLine('НЕДВИЖИМОСТЬ', 'Для покупки нужно 2500 ₵.');
+function renderTab(tab) {
+  const box = document.getElementById('tab-content');
+  const tag = document.getElementById('sector-tag'), title = document.getElementById('sector-title');
+  if (tab === 'world') {
+    tag.textContent = 'ЦЕНТРАЛЬНЫЙ ХОЛЛ'; title.textContent = 'Добро пожаловать в комплекс.';
+    box.innerHTML = `<div class="sec-head">СЕКТОРЫ КОМПЛЕКСА</div>
+      <div class="item-card gold-border"><div class="item-info"><b>Рабочий Цех Роботов</b><small>Сборка энергоблоков • Доход: +${180 * eventMult} ₵</small></div><button class="btn-gold" id="act-work">РАБОТАТЬ</button></div>
+      <div class="item-card"><div class="item-info"><b>Резиденция Основателя</b><small>Закрытый уровень • Доступ: Derek Stealth</small></div><button class="btn-dark" id="act-res">ВОЙТИ</button></div>
+      <div class="item-card"><div class="item-info"><b>Изолятор (Деморган)</b><small>Сектор содержания нарушителей правил</small></div><button class="btn-dark" id="act-jail">ОСМОТР</button></div>`;
+    document.getElementById('act-work').onclick = () => { user.cash += 180 * eventMult; user.rep += 2; save(); refreshHUD(); pushChat('ЦЕХ', `Энергоблок собран (+${180 * eventMult} ₵).`); };
+    document.getElementById('act-res').onclick = () => { if (user.role !== 'dev') return pushChat('ОХРАНА', 'Доступ в Резиденцию закрыт!'); title.textContent = 'Резиденция Основателя Derek Stealth'; tag.textContent = 'VIP СЕКТОР 00'; };
+    document.getElementById('act-jail').onclick = () => { title.textContent = 'Изолятор Комплекса • Активных нарушителей: 0'; tag.textContent = 'БЛОК ОХРАНЫ'; };
+  } else if (tab === 'assets') {
+    tag.textContent = 'ЭЛИТНОЕ ИМУЩЕСТВО'; title.textContent = 'Личное пространство и статус.';
+    box.innerHTML = `<div class="sec-head">ЧТО МОЖНО КУПИТЬ</div><div class="grid-2" id="assets-grid"></div>`;
+    const g = document.getElementById('assets-grid');
+    ASSETS.forEach(a => {
+      const has = user.owned.includes(a.id), price = a.cur === 'blc' ? `${a.cost} BLC` : `${a.cost} ₵`;
+      const d = document.createElement('div'); d.className = 'asset-box';
+      d.innerHTML = `<div class="asset-visual">${a.cat}</div><div class="item-info"><b>${a.name}</b><small>${a.desc}</small></div>`;
+      const btn = document.createElement('button'); btn.className = has ? 'btn-dark' : 'btn-gold'; btn.textContent = has ? 'В СОБСТВЕННОСТИ' : `КУПИТЬ • ${price}`;
+      btn.onclick = () => {
+        if (has) return;
+        if (a.cur === 'blc' && user.blc < a.cost) return alert('Недостаточно BLC');
+        if (a.cur === 'cash' && user.cash < a.cost) return alert('Недостаточно ₵');
+        if (a.cur === 'blc') user.blc -= a.cost; else user.cash -= a.cost;
+        user.owned.push(a.id); user.rep += 15; user.imp += 10; save(); refreshHUD(); renderTab('assets');
+      };
+      d.appendChild(btn); g.appendChild(d);
+    });
+  } else if (tab === 'orgs') {
+    tag.textContent = 'СИСТЕМА ОРГАНИЗАЦИЙ'; title.textContent = `Синдикат: ${user.org}`;
+    box.innerHTML = `<div class="sec-head">УПРАВЛЕНИЕ ОРГАНИЗАЦИЕЙ</div>
+      <div class="grid-2">
+        <div class="asset-box"><div class="item-info"><b>СОСТАВ (ROSTER)</b><small>Участники и ранги</small></div></div>
+        <div class="asset-box"><div class="item-info"><b>СОБЫТИЯ (EVENTS)</b><small>Рейды и сборы</small></div></div>
+        <div class="asset-box"><div class="item-info"><b>БЮДЖЕТ (ECONOMY)</b><small>Общак: ${user.cash} ₵</small></div></div>
+        <div class="asset-box"><div class="item-info"><b>АЛЬЯНСЫ (ALLIANCES)</b><small>Дипломатия кланов</small></div></div>
+      </div>
+      <button class="btn-gold" id="btn-new-org" style="margin-top:6px;">СОЗДАТЬ ОРГАНИЗАЦИЮ (5000 ₵)</button>`;
+    document.getElementById('btn-new-org').onclick = () => {
+      if (user.cash < 5000) return alert('Нужно 5000 ₵');
+      const n = prompt('Название организации:'); if (!n) return;
+      user.cash -= 5000; user.org = n; save(); refreshHUD(); renderTab('orgs');
+    };
   }
-};
-let joy = { x: 0, y: 0 }, lTouch = null, onGround = false;
-const jz = document.getElementById('joy-zone'), js = document.getElementById('joy-stick');
-jz.addEventListener('touchmove', e => { e.preventDefault(); const t = e.touches[0], r = jz.getBoundingClientRect(), dx = Math.max(-38, Math.min(38, t.clientX - (r.left + 57))), dy = Math.max(-38, Math.min(38, t.clientY - (r.top + 57))); js.style.transform = `translate(${dx}px,${dy}px)`; joy = { x: dx / 38, y: dy / 38 }; }, { passive: false });
-jz.addEventListener('touchend', () => { js.style.transform = 'translate(0,0)'; joy = { x: 0, y: 0 }; });
-const lz = document.getElementById('look-zone');
-lz.addEventListener('touchstart', e => lTouch = e.touches[0]);
-lz.addEventListener('touchmove', e => { e.preventDefault(); if (!lTouch) return; const t = e.touches[0]; camYaw -= (t.clientX - lTouch.clientX) * 0.006 * sens; camPitch = Math.max(-0.2, Math.min(0.95, camPitch + (t.clientY - lTouch.clientY) * 0.005 * sens)); lTouch = t; }, { passive: false });
-lz.addEventListener('touchend', () => lTouch = null);
-document.getElementById('btn-jump').onclick = () => { if (user.agm) pos.y += 2; else if (onGround) { vel.y = 7.8; onGround = false; } };
-const checkCol = p => !user.agm && colliders.some(c => new THREE.Box3(new THREE.Vector3(p.x - 0.35, p.y + 0.1, p.z - 0.35), new THREE.Vector3(p.x + 0.35, p.y + 1.9, p.z + 0.35)).intersectsBox(c));
-const clock = new THREE.Clock();
-function animate() {
-  requestAnimationFrame(animate); const dt = Math.min(clock.getDelta(), 0.05);
-  robots.forEach(r => { r.mesh.position.z += 2.2 * r.dir * dt; if (Math.abs(r.mesh.position.z - r.baseZ) > 5) r.dir *= -1; });
-  if (running && myChar) {
-    if (user.jail > 0) {
-      user.jail = Math.max(0, user.jail - dt); document.getElementById('jail-banner').style.display = 'block'; document.getElementById('jail-time').textContent = Math.ceil(user.jail);
-      if (user.jail === 0) { document.getElementById('jail-banner').style.display = 'none'; pos.set(0, 0, 8); }
-    }
-    const fwd = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw)), right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
-    const mv = new THREE.Vector3().addScaledVector(fwd, -joy.y).addScaledVector(right, joy.x);
-    if (mv.lengthSq() > 0.02) {
-      mv.normalize(); const sp = user.agm ? 14 : 7.5;
-      const nx = pos.clone(); nx.x += mv.x * sp * dt; if (!checkCol(nx)) pos.x = nx.x;
-      const nz = pos.clone(); nz.z += mv.z * sp * dt; if (!checkCol(nz)) pos.z = nz.z;
-      myChar.root.rotation.y = Math.atan2(mv.x, mv.z); walkCycle += dt * 10;
-      myChar.legL.rotation.x = Math.sin(walkCycle) * 0.6; myChar.legR.rotation.x = -Math.sin(walkCycle) * 0.6;
-      myChar.armL.rotation.x = -Math.sin(walkCycle) * 0.5; myChar.armR.rotation.x = Math.sin(walkCycle) * 0.5;
-    } else { myChar.legL.rotation.x = myChar.legR.rotation.x = myChar.armL.rotation.x = myChar.armR.rotation.x = 0; }
-    if (!user.agm) {
-      vel.y -= 20 * dt; pos.y += vel.y * dt;
-      const floorY = (pos.z < -32 && Math.abs(pos.x) < 12 && pos.y >= 3.5) ? 4.0 : 0;
-      if (pos.y <= floorY) { pos.y = floorY; vel.y = 0; onGround = true; }
-    }
-    myChar.root.position.copy(pos);
-    const camDist = 5.2;
-    camera.position.set(pos.x + Math.sin(camYaw) * camDist * Math.cos(camPitch), pos.y + 1.8 + Math.sin(camPitch) * camDist, pos.z + Math.cos(camYaw) * camDist * Math.cos(camPitch));
-    camera.lookAt(pos.x, pos.y + 1.5, pos.z);
-    activeZone = zones.find(z => Math.hypot(pos.x - z.x, pos.z - z.z) < z.r) || null;
-    const hint = document.getElementById('zone-hint'), actBtn = document.getElementById('btn-act');
-    if (activeZone) { hint.style.display = 'block'; hint.textContent = activeZone.hint; actBtn.style.display = 'block'; }
-    else { hint.style.display = 'none'; actBtn.style.display = 'none'; }
+  else if (tab === 'market') {
+    tag.textContent = 'БИРЖА АКТИВОВ'; title.textContent = `Курс Энерго-акций: ${stockPrice} ₵`;
+    box.innerHTML = `<div class="sec-head">ТОРГОВЛЯ РЕСУРСАМИ</div>
+      <div class="item-card gold-border"><div class="item-info"><b>Пакет Энергии (1 шт.)</b><small>Текущая рыночная цена: ${stockPrice} ₵</small></div><button class="btn-gold" id="buy-st">КУПИТЬ</button></div>
+      <div class="item-card"><div class="item-info"><b>Обменять BLC на Кредиты</b><small>10 BLC = 2500 ₵</small></div><button class="btn-dark" id="ex-blc">ОБМЕН</button></div>`;
+    document.getElementById('buy-st').onclick = () => { if (user.cash < stockPrice) return alert('Мало ₵'); user.cash -= stockPrice; stockPrice += Math.floor(Math.random() * 25) - 8; save(); refreshHUD(); renderTab('market'); };
+    document.getElementById('ex-blc').onclick = () => { if (user.blc < 10) return alert('Мало BLC'); user.blc -= 10; user.cash += 2500; save(); refreshHUD(); };
+  } else if (tab === 'contracts') {
+    tag.textContent = 'КОНТРАКТЫ СИНДИКАТА'; title.textContent = 'Выполняй заказы за репутацию.';
+    box.innerHTML = `<div class="sec-head">ДОСТУПНЫЕ КОНТРАКТЫ</div>
+      <div class="item-card gold-border"><div class="item-info"><b>Доставка секретного модуля</b><small>Награда: +${450 * eventMult} ₵ и +10 REP</small></div><button class="btn-gold" id="c-1">ВЫПОЛНИТЬ</button></div>
+      <div class="item-card"><div class="item-info"><b>Охрана периметра Сектора 01</b><small>Награда: +${800 * eventMult} ₵ и +20 IMP</small></div><button class="btn-gold" id="c-2">ВЫПОЛНИТЬ</button></div>`;
+    document.getElementById('c-1').onclick = () => { user.cash += 450 * eventMult; user.rep += 10; save(); refreshHUD(); pushChat('КОНТРАКТ', 'Секретный модуль доставлен!'); };
+    document.getElementById('c-2').onclick = () => { user.cash += 800 * eventMult; user.imp += 20; save(); refreshHUD(); pushChat('КОНТРАКТ', 'Периметр защищен!'); };
+  } else if (tab === 'profile') {
+    tag.textContent = 'ЛИЧНОЕ ДЕЛО'; title.textContent = user.role === 'dev' ? '👑 THE FOUNDER • Создатель мира' : `Резидент: ${user.nick}`;
+    box.innerHTML = `<div class="sec-head">СТАТУС И ПОКАЗАТЕЛИ</div>
+      <div class="item-card gold-border"><div class="item-info"><b>${user.nick}</b><small>Влияние (IMP): ${user.imp} • Репутация (REP): ${user.rep}</small></div></div>
+      <div class="item-card"><div class="item-info"><b>Организация</b><small>${user.org}</small></div></div>`;
+  } else if (tab === 'admin' && (user.role === 'dev' || user.role === 'moder')) {
+    tag.textContent = 'ПАНЕЛЬ УПРАВЛЕНИЯ'; title.textContent = 'Конструктор событий и власть.';
+    box.innerHTML = `<div class="sec-head" style="color:#fca5a5;">КОНСТРУКТОР СОБЫТИЙ ОСНОВАТЕЛЯ</div>
+      <input class="adm-field" id="ev-name" placeholder="Название (например: Ночь BLACK SECTOR)" />
+      <input class="adm-field" id="ev-msg" placeholder="Сообщение от Основателя..." />
+      <div class="btn-row"><button class="btn-gold" id="run-ev">ЗАПУСТИТЬ (x2 ДОХОД)</button><button class="btn-dark" id="stop-ev">СБРОС</button></div>
+      <div class="sec-head" style="color:#fca5a5;margin-top:6px;">ВЫДАЧА ВАЛЮТЫ И НАКАЗАНИЯ</div>
+      <input class="adm-field" id="adm-nick" placeholder="Ник игрока (или пусто для себя)" />
+      <div class="btn-row">
+        <button class="btn-gold" id="adm-cash">+5000 ₵</button>
+        <button class="btn-red" id="adm-blc">+100 BLC</button>
+        <button class="btn-red" id="adm-jail">ИЗОЛЯТОР 30с</button>
+      </div>`;
+    document.getElementById('run-ev').onclick = () => {
+      const n = document.getElementById('ev-name').value.trim() || 'НОЧЬ BLACK SECTOR';
+      const m = document.getElementById('ev-msg').value.trim() || 'Основатель активировал бонус x2 на все контракты!';
+      eventMult = 2; const b = document.getElementById('event-banner'); b.style.display = 'block'; b.textContent = `👑 ${n}: ${m}`;
+      document.getElementById('sector-meta').textContent = `В сети: ${onlineCount} игроков • Событие: ${n}`;
+      pushChat(user.nick, `${n} — ${m}`, true, true);
+    };
+    document.getElementById('stop-ev').onclick = () => { eventMult = 1; document.getElementById('event-banner').style.display = 'none'; };
+    document.getElementById('adm-cash').onclick = () => { user.cash += 5000; save(); refreshHUD(); pushChat('ADMIN', `Выдано +5000 ₵`, true, true); };
+    document.getElementById('adm-blc').onclick = () => { user.blc += 100; save(); refreshHUD(); pushChat('ADMIN', `Выдано +100 BLC`, true, true); };
+    document.getElementById('adm-jail').onclick = () => { const t = document.getElementById('adm-nick').value.trim() || 'Нарушитель'; pushChat('ADMIN', `Игрок ${t} отправлен в Изолятор на 30 сек.`, true, true); };
   }
-  renderer.render(scene, camera);
 }
-window.addEventListener('resize', () => { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); });
-animate();
+document.getElementById('btn-nav-admin').onclick = () => renderTab('admin');
+document.getElementById('btn-nav-chat').onclick = () => document.getElementById('chat-drawer').style.display = 'flex';
+function pushChat(author, text, isGlobal = false, isDev = false) {
+  const box = document.getElementById('chat-messages'), el = document.createElement('div');
+  el.className = 'c-msg' + (isDev ? ' dev' : isGlobal ? ' global' : '');
+  el.textContent = `${isGlobal ? '[ОБЩИЙ] ' : ''}${author}: ${text}`;
+  box.appendChild(el); box.scrollTop = box.scrollHeight;
+}
+initCustomKeyboard((txt, mode) => {
+  if (txt.startsWith('/g ')) pushChat(user.nick, txt.slice(3), true, user.role === 'dev');
+  else pushChat(user.nick, txt, mode === 'global', user.role === 'dev');
+});
+
